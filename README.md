@@ -3,8 +3,10 @@
 Ask your Synology NAS questions in plain language — "How healthy are my drives?", "What does Security Advisor still flag?", "What's reachable from the internet?" — and get answers from ChatGPT, using your own ChatGPT plan. It's a DSM 7 package that opens in a DSM window and can only **read**: it never changes anything, and when something needs changing it tells you where to do it in DSM.
 
 <p align="center">
-  <img src="docs/screenshots/welcome.png" alt="SynoloGPT open in a DSM window, with suggested questions" width="49%">
-  <img src="docs/screenshots/answer.png" alt="SynoloGPT answering &quot;How do my drives look?&quot; with a table of drive temperatures and health" width="49%">
+  <img src="docs/screenshots/welcome.png" alt="SynoloGPT open in a DSM window, with suggested questions" width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/answer.png" alt="SynoloGPT answering &quot;How do my drives look?&quot; with a table of drive temperatures and health" width="100%">
 </p>
 
 **Status:** early release (0.0.1), tested on DSM 7.4.1. Feedback and issues are welcome.
