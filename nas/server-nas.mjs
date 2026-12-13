@@ -28,7 +28,7 @@ const SECRET_FILE = path.join(DATA, "cgi-secret");
 const OWNER_FILE = path.join(DATA, "owner.json");
 const NOTES_FILE = path.join(DATA, "notes.md");
 const NOTES_MAX = 6000;
-const NAS_NAME = os.hostname().split(".")[0];
+const NAS_NAME = process.env.SYNOLOGPT_NAS_NAME || os.hostname().split(".")[0];
 const VERSION = process.env.SYNOLOGPT_VERSION || "dev";
 
 fs.mkdirSync(DATA, { recursive: true });

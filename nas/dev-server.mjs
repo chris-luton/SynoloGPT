@@ -43,7 +43,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === BASE + "api.cgi") {
       const hdr = fs.readFileSync(path.join(DATA, "cgi-secret.header"), "utf8").trim().split(/:\s*/);
       const r = await fetch(`http://127.0.0.1:${SERVICE}/${url.search}`, { method: req.method,
-        headers: { "X-SynoloGPT-User": "dev-admin", [hdr[0]]: hdr[1], "Content-Type": "application/json" },
+        headers: { "X-SynoloGPT-User": process.env.DEV_DSM_USER || "dev-admin", [hdr[0]]: hdr[1], "Content-Type": "application/json" },
         body: req.method === "POST" ? await body(req) : undefined });
       res.writeHead(r.status, { "Content-Type": "application/json" }); return res.end(await r.text());
     }

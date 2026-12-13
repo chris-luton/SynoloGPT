@@ -2,6 +2,11 @@
 
 Ask your Synology NAS questions in plain language — "How healthy are my drives?", "What does Security Advisor still flag?", "What's reachable from the internet?" — and get answers from ChatGPT, using your own ChatGPT plan. It's a DSM 7 package that opens in a DSM window and can only **read**: it never changes anything, and when something needs changing it tells you where to do it in DSM.
 
+<p align="center">
+  <img src="docs/screenshots/welcome.png" alt="SynoloGPT open in a DSM window, with suggested questions" width="49%">
+  <img src="docs/screenshots/answer.png" alt="SynoloGPT answering &quot;How do my drives look?&quot; with a table of drive temperatures and health" width="49%">
+</p>
+
 **Status:** early release (0.0.1), tested on DSM 7.4.1. Feedback and issues are welcome.
 
 > Unofficial community project. Not affiliated with, endorsed by or supported by Synology Inc. or OpenAI. Synology and DSM are trademarks of Synology Inc.; ChatGPT is a trademark of OpenAI.
@@ -66,7 +71,7 @@ DSM_HOST=nas.example.com DSM_USER=reviewer DSM_PASSWORD=... node nas/dev-server.
 # open http://127.0.0.1:1456/webman/3rdparty/SynoloGPT/index.html
 ```
 
-Other settings: `DSM_PORT` (default 5001); `DSM_CERT_NAME` (the certificate name to check, when `DSM_HOST` is an IP address); `DSM_CRED_TARGET` (Windows: read the user name and password from Credential Manager instead); `SYNOLOGPT_DATA_DIR` (where the dev ChatGPT sign-in is kept).
+Other settings: `DSM_PORT` (default 5001); `DSM_CERT_NAME` (the certificate name to check, when `DSM_HOST` is an IP address); `DSM_CRED_TARGET` (Windows: read the user name and password from Credential Manager instead); `SYNOLOGPT_DATA_DIR` (where the dev ChatGPT sign-in is kept); `SYNOLOGPT_NAS_NAME` and `DEV_DSM_USER` (the NAS name and DSM user the page shows, handy for screenshots).
 
 ## Project layout
 
