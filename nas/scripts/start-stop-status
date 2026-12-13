@@ -1,0 +1,55 @@
+#!/bin/sh
+# SynoloGPT service control. Runs as the package user (conf/privilege).
+
+PKG=SynoloGPT
+TARGET=/var/packages/$PKG/target
+VAR=/var/packages/$PKG/var
+PIDFILE=$VAR/service.pid
+LOG=$VAR/service.log
+
+find_node() {
+  for n in /var/packages/Node.js_v26/target/usr/local/bin/node /var/packages/Node.js_v26/target/bin/node \
+           /var/packages/Node.js_v22/target/usr/local/bin/node /var/packages/Node.js_v20/target/usr/local/bin/node \
+           /usr/local/bin/node /usr/bin/node; do
+    [ -x "$n" ] && { echo "$n"; return 0; }
+  done
+  return 1
+}
+
+running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+
+case "$1" in
+  start)
+    running && exit 0
+    NODE=$(find_node) || { echo "Node.js not found" >> "$LOG"; exit 1; }
+    mkdir -p "$VAR"
+    # Keep the log small.
+    [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1000000 ] && mv -f "$LOG" "$LOG.1"
+    cd "$TARGET/app" || exit 1
+    SYNOLOGPT_DATA_DIR="$VAR" SYNOLOGPT_PORT=8455 SYNOLOGPT_VERSION="${SYNOPKG_PKGVER:-unknown}" \
+      nohup "$NODE" server-nas.mjs >> "$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    sleep 1
+    running || exit 1
+    exit 0
+    ;;
+  stop)
+    if [ -f "$PIDFILE" ]; then
+      PID=$(cat "$PIDFILE")
+      kill "$PID" 2>/dev/null
+      i=0; while kill -0 "$PID" 2>/dev/null && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done
+      kill -9 "$PID" 2>/dev/null
+      rm -f "$PIDFILE"
+    fi
+    rm -f "$VAR/cgi-secret.header"
+    exit 0
+    ;;
+  status)
+    running && exit 0
+    [ -f "$PIDFILE" ] && exit 1
+    exit 3
+    ;;
+  *)
+    exit 0
+    ;;
+esac

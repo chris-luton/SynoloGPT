@@ -1,0 +1,4 @@
+nas/build/
+node_modules/
+*.spk
+.env

@@ -1,0 +1,20 @@
+{
+  "launcher.js": {
+    "SYNO.SDS.SynoloGPT.Instance": {
+      "type": "app",
+      "title": "SynoloGPT",
+      "desc": "Ask about your NAS's health, settings and security",
+      "icon": "images/icon_{0}.png",
+      "appWindow": "SYNO.SDS.SynoloGPT.MainWindow",
+      "allowMultiInstance": false,
+      "allUsers": false,
+      "grantPrivilegeUserType": "admin",
+      "depend": ["SYNO.SDS.SynoloGPT.MainWindow"]
+    },
+    "SYNO.SDS.SynoloGPT.MainWindow": {
+      "type": "lib",
+      "title": "SynoloGPT",
+      "icon": "images/icon_{0}.png"
+    }
+  }
+}

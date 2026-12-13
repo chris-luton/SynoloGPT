@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SynoloGPT</title>
+<link rel="icon" href="images/icon_32.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><img src="images/icon_64.png" alt=""><div><b>SynoloGPT</b><small>Read-only helper</small></div></div>
+  <ul class="nav" role="list">
+    <li><button type="button" data-page="chat" aria-current="page">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 4.5h13v9h-7l-3.5 3v-3H3.5z"/><path d="M7 8.5h6M7 11h4" stroke-linecap="round"/></svg>
+      <span>Assistant</span></button></li>
+    <li><button type="button" data-page="connection">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8.5 11.5l3-3"/><path d="M10.5 5.5l1.2-1.2a3 3 0 014.2 4.2l-1.2 1.2M9.5 14.5l-1.2 1.2a3 3 0 01-4.2-4.2l1.2-1.2"/></svg>
+      <span>Connection</span></button></li>
+    <li><button type="button" data-page="notes">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3.5h7l3 3v10H5z"/><path d="M12 3.5v3h3M7.5 10h5M7.5 13h3.5"/></svg>
+      <span>Notes</span></button></li>
+    <li><button type="button" data-page="about">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6.2v.1"/></svg>
+      <span>About</span></button></li>
+  </ul>
+  <div class="side-foot">
+    <div class="state"><span class="dot" id="dotGpt"></span><span id="txtGpt">ChatGPT</span></div>
+    <div class="state"><span class="dot" id="dotDsm"></span><span id="txtDsm">DSM</span></div>
+  </div>
+</aside>
+
+<div class="main">
+  <!-- Assistant -->
+  <section class="page" id="page-chat">
+    <div class="bar">
+      <h1>Assistant</h1><span class="grow"></span>
+      <label class="inline">Model <select class="field" id="model" aria-label="Model"></select></label>
+      <button class="btn" type="button" id="newChat">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>New chat</button>
+    </div>
+    <div id="chatBanner"></div>
+    <div class="scroll" id="chatScroll">
+      <div class="welcome" id="welcome">
+        <img src="images/icon_256.png" alt="">
+        <h2>What would you like to know about <span class="nas-name">your NAS</span>?</h2>
+        <p>SynoloGPT reads the NAS's health, settings and logs to answer. It never changes anything. When something needs changing, it tells you where to do it in DSM.</p>
+        <div class="suggest" id="suggest"></div>
+      </div>
+      <div class="thread" id="thread"></div>
+    </div>
+    <div class="composer">
+      <form id="form">
+        <textarea id="input" rows="1" placeholder="Ask about your NAS…" aria-label="Your question"></textarea>
+        <button class="btn primary" id="send" type="submit">Send</button>
+      </form>
+      <div class="hint">Enter to send · Shift+Enter for a new line · Esc or Stop to cancel · Answers come from ChatGPT and can be wrong; check before acting.</div>
+    </div>
+  </section>
+
+  <!-- Connection -->
+  <section class="page" id="page-connection" hidden>
+    <div class="bar"><h1>Connection</h1></div>
+    <div class="scroll"><div class="content">
+      <div class="section">
+        <h2>ChatGPT account</h2>
+        <div class="card" id="gptCard"></div>
+      </div>
+      <div class="section">
+        <h2>DSM access</h2>
+        <div class="card">
+          <dl class="kv">
+            <dt>Signed in as</dt><dd id="dsmUser">…</dd>
+            <dt>Access</dt><dd>Read only. The assistant uses your own DSM session while this window is open. No DSM password is stored.</dd>
+          </dl>
+          <p class="help" style="margin:14px 0 8px">What it can read:</p>
+          <ul class="toolgrid" id="toolList"></ul>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- Notes -->
+  <section class="page" id="page-notes" hidden>
+    <div class="bar"><h1>Notes</h1></div>
+    <div class="scroll"><div class="content">
+      <div class="section">
+        <h2>What the assistant should know</h2>
+        <p class="help" style="margin:0 0 10px">Decisions you've made and context the NAS can't tell it: things you keep on purpose, accounts and who they belong to, ports you forward deliberately, plans. These notes are added to every question, so the assistant won't keep recommending what you've already settled. Don't put passwords here.</p>
+        <textarea class="field" id="notes" rows="14" spellcheck="true" placeholder="For example:&#10;- Plex is reachable from outside on purpose, on one forwarded port.&#10;- The account &quot;backup&quot; belongs to my brother; he backs up through Synology Drive.&#10;- SSH is off on purpose; I turn it on only when I need it."></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn primary" type="button" id="saveNotes">Save</button><span class="help" id="notesMsg"></span></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- About -->
+  <section class="page" id="page-about" hidden>
+    <div class="bar"><h1>About</h1></div>
+    <div class="scroll"><div class="content">
+      <div class="section">
+        <h2>SynoloGPT</h2>
+        <dl class="kv">
+          <dt>Version</dt><dd id="version">…</dd>
+          <dt>Project</dt><dd>Open source. Not affiliated with or endorsed by Synology or OpenAI.</dd>
+          <dt>Model provider</dt><dd>OpenAI, through your ChatGPT plan (Sign in with ChatGPT)</dd>
+          <dt>Changes to the NAS</dt><dd>None. Only read methods can be called, from a fixed list of queries.</dd>
+        </dl>
+      </div>
+      <div class="section">
+        <h2>What leaves the NAS</h2>
+        <p>Your questions, and the parts of the NAS's settings, health and logs that answer them, go to OpenAI to produce the answer. Fields that look like passwords, keys or tokens are removed first. Requests are sent with <code>store: false</code> and count against your ChatGPT plan's limits. Your notes (on the Notes page) are sent with every question.</p>
+      </div>
+      <div class="section">
+        <h2>How it works</h2>
+        <p>A small service on the NAS holds the ChatGPT sign-in and talks to OpenAI. It never calls DSM itself. When ChatGPT asks for information, this window fetches it with your DSM session and sends it back. Closing the window stops any work in progress.</p>
+      </div>
+    </div></div>
+  </section>
+</div>
+</body>
+</html>
