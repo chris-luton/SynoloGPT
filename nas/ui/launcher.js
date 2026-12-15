@@ -24,7 +24,8 @@ Ext.define("SYNO.SDS.SynoloGPT.MainWindow", {
         xtype: "box",
         autoEl: {
           tag: "iframe",
-          src: "/webman/3rdparty/SynoloGPT/index.html?in=dsm",
+          // A fresh address each time, so the browser never shows a cached page from an older version.
+          src: "/webman/3rdparty/SynoloGPT/index.html?in=dsm&t=" + Date.now(),
           frameborder: 0,
           title: "SynoloGPT",
           style: "width:100%;height:100%;border:0;display:block"

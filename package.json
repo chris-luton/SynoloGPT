@@ -1,6 +1,6 @@
 {
   "name": "synologpt",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Ask your Synology NAS questions in plain language, answered by ChatGPT with read-only access.",
   "private": true,
   "type": "module",
@@ -9,10 +9,11 @@
   },
   "scripts": {
     "build": "node nas/build-spk.mjs",
+    "test": "node --test",
     "dev": "node nas/dev-server.mjs"
   },
   "synology": {
-    "build": 1,
+    "build": 3,
     "maintainer": "chris-luton",
     "maintainer_url": "https://github.com/chris-luton/SynoloGPT"
   },

@@ -5,27 +5,33 @@
 //   DSM_HOST=... DSM_USER=... DSM_PASSWORD=... node nas/dev-server.mjs
 //   then open http://127.0.0.1:1456/webman/3rdparty/SynoloGPT/index.html
 // The ChatGPT sign-in is kept in SYNOLOGPT_DATA_DIR (default: %LOCALAPPDATA%\synologpt or ~/synologpt).
+// Saved chats go under SYNOLOGPT_FS_ROOT, which stands in for the NAS's "/" (default: <data dir>/fs);
+// create <root>/volume1/<share> there to choose that share in Settings.
+// DEV_DSM_MODULE swaps lib/dsm.mjs for another module exporting a Dsm class (the tests' fake DSM).
+// DEV_PORT and SYNOLOGPT_PORT change the rig's port (1456) and the service's (8455).
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { Dsm } from "../lib/dsm.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const NAS = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(NAS);
 const DATA = process.env.SYNOLOGPT_DATA_DIR || path.join(process.env.LOCALAPPDATA || process.env.HOME || ".", "synologpt");
-const PORT = 1456, SERVICE = 8455, BASE = "/webman/3rdparty/SynoloGPT/";
+const PORT = Number(process.env.DEV_PORT || 1456), SERVICE = Number(process.env.SYNOLOGPT_PORT || 8455), BASE = "/webman/3rdparty/SynoloGPT/";
+const { Dsm } = await import(process.env.DEV_DSM_MODULE ? pathToFileURL(path.resolve(process.env.DEV_DSM_MODULE)).href : "../lib/dsm.mjs");
 const dsm = new Dsm();
 
 // Stage the service as the package lays it out (app/server-nas.mjs, app/lib, app/context).
-const APP = path.join(NAS, "build", "dev-app");
-for (const [from, to] of [[path.join(NAS, "server-nas.mjs"), "server-nas.mjs"], ...["chat.mjs", "chatgpt-auth.mjs", "tools.mjs"].map((f) => [path.join(ROOT, "lib", f), `lib/${f}`]),
-  [path.join(ROOT, "context", "instructions.md"), "context/instructions.md"]]) {
-  fs.mkdirSync(path.dirname(path.join(APP, to)), { recursive: true }); fs.copyFileSync(from, path.join(APP, to));
+function stageApp(app) {
+  const files = [[path.join(NAS, "server-nas.mjs"), "server-nas.mjs"], [path.join(ROOT, "context", "instructions.md"), "context/instructions.md"],
+    ...fs.readdirSync(path.join(ROOT, "lib")).filter((f) => f.endsWith(".mjs") && f !== "dsm.mjs").map((f) => [path.join(ROOT, "lib", f), `lib/${f}`])];
+  for (const [from, to] of files) { fs.mkdirSync(path.dirname(path.join(app, to)), { recursive: true }); fs.copyFileSync(from, path.join(app, to)); }
 }
+const APP = path.join(NAS, "build", "dev-app");
+stageApp(APP);
 const svc = spawn(process.execPath, [path.join(APP, "server-nas.mjs")], {
-  env: { ...process.env, SYNOLOGPT_DATA_DIR: DATA, SYNOLOGPT_PORT: String(SERVICE), SYNOLOGPT_VERSION: "dev" }, stdio: "inherit" });
+  env: { SYNOLOGPT_FS_ROOT: path.join(DATA, "fs"), ...process.env, SYNOLOGPT_DATA_DIR: DATA, SYNOLOGPT_PORT: String(SERVICE), SYNOLOGPT_VERSION: "dev" }, stdio: "inherit" });
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",".css": "text/css", ".png": "image/png" };
 const body = (req) => new Promise((r) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => r(Buffer.concat(c))); });
@@ -41,11 +47,16 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(r));
     }
     if (url.pathname === BASE + "api.cgi") {
+      // The same request checks and replies as api.cgi (which also checks DSM sign-in and the administrators group).
+      const newPage = req.headers["x-requested-with"] === "SynoloGPT";
+      const send = (status, text) => { res.writeHead(newPage ? 200 : status, { "Content-Type": "application/json", ...(newPage ? { "X-SynoloGPT-Status": String(status) } : {}) }); res.end(text); };
+      if (!newPage && !req.headers["x-syno-token"]) return send(403, '{"error":"Requests must come from the SynoloGPT page.","code":"origin"}');
+      if (req.method === "POST" && !/^application\/json/.test(req.headers["content-type"] || "")) return send(415, '{"error":"Requests must be JSON.","code":"origin"}');
       const hdr = fs.readFileSync(path.join(DATA, "cgi-secret.header"), "utf8").trim().split(/:\s*/);
       const r = await fetch(`http://127.0.0.1:${SERVICE}/${url.search}`, { method: req.method,
         headers: { "X-SynoloGPT-User": process.env.DEV_DSM_USER || "dev-admin", [hdr[0]]: hdr[1], "Content-Type": "application/json" },
         body: req.method === "POST" ? await body(req) : undefined });
-      res.writeHead(r.status, { "Content-Type": "application/json" }); return res.end(await r.text());
+      return send(r.status, await r.text());
     }
     if (url.pathname.startsWith(BASE)) {
       const rel = decodeURIComponent(url.pathname.slice(BASE.length)) || "index.html";

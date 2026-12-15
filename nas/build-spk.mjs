@@ -43,21 +43,24 @@ function tar(entries) {   // entries: [{ name, data?: Buffer, mode, dir? }]
 }
 const read = (...p) => fs.readFileSync(path.join(...p));
 const text = (...p) => Buffer.from(fs.readFileSync(path.join(...p), "utf8").replace(/\r\n/g, "\n"));
+// The page's ?v=dev addresses get the package version, so browsers fetch each update afresh.
+const stamped = (...p) => Buffer.from(text(...p).toString().replaceAll("?v=dev", `?v=${VERSION}`));
 
 // ---- package.tgz: app/ (the service) and ui/ (what DSM serves)
 const app = [
   ["app/server-nas.mjs", text(NAS, "server-nas.mjs")],
   ["app/lib/chat.mjs", text(ROOT, "lib", "chat.mjs")],
   ["app/lib/chatgpt-auth.mjs", text(ROOT, "lib", "chatgpt-auth.mjs")],
+  ["app/lib/chats.mjs", text(ROOT, "lib", "chats.mjs")],
   ["app/lib/tools.mjs", text(ROOT, "lib", "tools.mjs")],
   ["app/context/instructions.md", text(ROOT, "context", "instructions.md")],
 ];
 const ui = [
-  ["ui/index.html", text(NAS, "ui", "index.html")],
+  ["ui/index.html", stamped(NAS, "ui", "index.html")],
   ["ui/config", text(NAS, "ui", "config")],
   ["ui/launcher.js", text(NAS, "ui", "launcher.js")],
   ["ui/css/app.css", text(NAS, "ui", "css", "app.css")],
-  ["ui/js/app.js", text(NAS, "ui", "js", "app.js")],
+  ["ui/js/app.js", stamped(NAS, "ui", "js", "app.js")],
   ["ui/js/dsm.js", text(NAS, "ui", "js", "dsm.js")],
   ["ui/js/md.js", text(NAS, "ui", "js", "md.js")],
   ["ui/js/tools.js", text(ROOT, "lib", "tools.mjs")],

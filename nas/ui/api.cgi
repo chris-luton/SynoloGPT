@@ -1,7 +1,11 @@
 #!/bin/sh
 # SynoloGPT: gatekeeper between the browser and the local service.
-# 1. Checks the DSM sign-in with DSM's own authenticate.cgi; no sign-in, no access.
-# 2. Forwards the request to the service on 127.0.0.1, adding the DSM user name and the
+# 1. Accepts only requests the app's own page makes: they carry X-Requested-With: SynoloGPT (or,
+#    from 0.0.1's page, X-SYNO-TOKEN), and POSTs are JSON. Another website can't send either without the browser asking DSM first
+#    (a CORS preflight, which DSM doesn't allow), so it can't act with the user's DSM sign-in.
+# 2. Checks the DSM sign-in with DSM's own authenticate.cgi; no sign-in, no access.
+# 3. Lets in only members of the administrators group, as the app's launcher does.
+# 4. Forwards the request to the service on 127.0.0.1, adding the DSM user name and the
 #    service key (read from a file only the package can read, passed to curl as a header
 #    file so it never appears on a command line).
 
@@ -9,10 +13,27 @@ PKG=SynoloGPT
 VAR=/var/packages/$PKG/var
 PORT=8455
 
+# Pages from 0.0.2 on send X-Requested-With: SynoloGPT. They get every answer as 200, with the real
+# status in X-SynoloGPT-Status, because DSM's web server replaces the body of an error response with
+# its own error page, which would hide the reason. A page from 0.0.1 that a browser still has cached
+# gets real status codes, as it expects.
+NEW_PAGE=no; [ "$HTTP_X_REQUESTED_WITH" = "SynoloGPT" ] && NEW_PAGE=yes
 reply() {
-  printf 'Status: %s\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n%s' "$1" "$2"
+  if [ "$NEW_PAGE" = yes ]; then
+    printf 'Status: 200 OK\r\nX-SynoloGPT-Status: %s\r\n' "${1%% *}"
+  else
+    printf 'Status: %s\r\n' "$1"
+  fi
+  printf 'Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n%s' "$2"
   exit 0
 }
+
+# Either header proves the request came from the page: another site can't add a custom header
+# without the browser asking DSM first. (0.0.1's page sends only X-SYNO-TOKEN.)
+[ "$NEW_PAGE" = yes ] || [ -n "$HTTP_X_SYNO_TOKEN" ] || reply "403 Forbidden" '{"error":"Requests must come from the SynoloGPT page.","code":"origin"}'
+if [ "$REQUEST_METHOD" = "POST" ]; then
+  case "$CONTENT_TYPE" in application/json*) ;; *) reply "415 Unsupported Media Type" '{"error":"Requests must be JSON.","code":"origin"}' ;; esac
+fi
 
 AUTH=/usr/syno/synoman/webman/modules/authenticate.cgi
 DSM_USER=$($AUTH 2>/dev/null)
@@ -26,6 +47,15 @@ if [ -z "$DSM_USER" ]; then
   reply "401 Unauthorized" "{\"error\":\"Sign in to DSM first.\",\"code\":\"dsm_auth\",\"diag\":{\"cookie\":\"$C\",\"token\":\"$T\",\"gateway_user\":\"$(id -un 2>/dev/null)\"}}"
 fi
 case "$DSM_USER" in *[!A-Za-z0-9._@-]*) reply "400 Bad Request" '{"error":"Unexpected DSM user name."}' ;; esac
+
+# Administrators only. The launcher already hides the app from other users; this stops them from
+# calling the gateway directly (for example, to connect their own ChatGPT account first and become
+# the owner). Checks the user's groups, then /etc/group directly.
+is_admin() {
+  for g in $(id -Gn "$1" 2>/dev/null); do [ "$g" = "administrators" ] && return 0; done
+  awk -F: -v u="$1" '$1 == "administrators" { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) f = 1 } END { exit !f }' /etc/group 2>/dev/null
+}
+is_admin "$DSM_USER" || reply "403 Forbidden" '{"error":"SynoloGPT is only for members of the administrators group.","code":"not_admin"}'
 
 HDR="$VAR/cgi-secret.header"
 if [ ! -r "$HDR" ]; then

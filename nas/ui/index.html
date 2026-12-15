@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SynoloGPT</title>
 <link rel="icon" href="images/icon_32.png">
-<link rel="stylesheet" href="css/app.css">
-<script type="module" src="js/app.js"></script>
+<link rel="stylesheet" href="css/app.css?v=dev">
+<script type="module" src="js/app.js?v=dev"></script>
 </head>
 <body>
 <aside class="side">
@@ -15,12 +15,18 @@
     <li><button type="button" data-page="chat" aria-current="page">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 4.5h13v9h-7l-3.5 3v-3H3.5z"/><path d="M7 8.5h6M7 11h4" stroke-linecap="round"/></svg>
       <span>Assistant</span></button></li>
+    <li><button type="button" data-page="chats">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/></svg>
+      <span>Chats</span></button></li>
     <li><button type="button" data-page="connection">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8.5 11.5l3-3"/><path d="M10.5 5.5l1.2-1.2a3 3 0 014.2 4.2l-1.2 1.2M9.5 14.5l-1.2 1.2a3 3 0 01-4.2-4.2l1.2-1.2"/></svg>
       <span>Connection</span></button></li>
     <li><button type="button" data-page="notes">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3.5h7l3 3v10H5z"/><path d="M12 3.5v3h3M7.5 10h5M7.5 13h3.5"/></svg>
       <span>Notes</span></button></li>
+    <li><button type="button" data-page="settings">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h7M15 6h1M4 14h1M9 14h7"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>
+      <span>Settings</span></button></li>
     <li><button type="button" data-page="about">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6.2v.1"/></svg>
       <span>About</span></button></li>
@@ -57,6 +63,52 @@
       </form>
       <div class="hint">Enter to send · Shift+Enter for a new line · Esc or Stop to cancel · Answers come from ChatGPT and can be wrong; check before acting.</div>
     </div>
+  </section>
+
+  <!-- Saved chats -->
+  <section class="page" id="page-chats" hidden>
+    <div class="bar">
+      <h1>Chats</h1><span class="grow"></span>
+      <button class="btn danger" type="button" id="clearChats" hidden>Clear history</button>
+    </div>
+    <div class="scroll"><div class="content">
+      <div id="chatsMsg"></div>
+      <ul class="chatlist" id="chatList" role="list"></ul>
+    </div></div>
+  </section>
+
+  <!-- Settings -->
+  <section class="page" id="page-settings" hidden>
+    <div class="bar"><h1>Settings</h1></div>
+    <div class="scroll"><div class="content">
+      <div class="section">
+        <h2>Default model</h2>
+        <p class="help" style="margin:0 0 10px">New chats use this model. Choosing a model on the Assistant page changes it too. It's saved on the NAS, so it's the same in every browser and after you sign in again.</p>
+        <div class="row"><select class="field" id="defaultModel" aria-label="Default model"></select><span class="help" id="modelMsg"></span></div>
+      </div>
+      <div class="section">
+        <h2>Saved chats</h2>
+        <p class="help" style="margin:0 0 10px">Off unless you set up a folder. When it's on, each chat is saved there after every answer, and you can open and continue it from the Chats page. Chats stay until you delete them.</p>
+        <div class="card">
+          <dl class="kv"><dt>Status</dt><dd id="folderState">…</dd></dl>
+          <ol class="steps">
+            <li><b>Choose a folder.</b> Use a shared folder that only you can open, for example a new shared folder named "SynoloGPT". Saved chats include what SynoloGPT read from this NAS to answer: settings, users, logs.
+              <div class="row" style="margin-top:8px">
+                <select class="field" id="share" aria-label="Shared folder"></select>
+                <span class="help">/</span>
+                <input class="field" id="subfolder" aria-label="Folder inside the shared folder (optional)" placeholder="folder inside it (optional)" style="flex:1;min-width:180px" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="help" id="folderPath" style="margin-top:4px"></div></li>
+            <li><b>Let SynoloGPT write there.</b> In Control Panel &gt; Shared Folder, select that shared folder and click <b>Edit</b>. On the <b>Permissions</b> tab, choose <b>System internal user</b> in the list at the top left, tick <b>Read/Write</b> for <b id="svcUser">SynoloGPT</b>, and click <b>Save</b>.</li>
+            <li><b>Save here.</b> SynoloGPT checks that it can write to the folder before turning saving on.
+              <div class="row" style="margin-top:8px"><button class="btn primary" type="button" id="saveFolder">Save</button>
+                <button class="btn" type="button" id="offFolder" hidden>Stop saving chats</button></div></li>
+          </ol>
+          <div class="msg-err" id="folderErr"></div>
+          <p class="help" style="margin:12px 0 0">If you choose another folder later, chats already saved stay where they are. Stopping doesn't delete them either.</p>
+        </div>
+      </div>
+    </div></div>
   </section>
 
   <!-- Connection -->
@@ -109,7 +161,7 @@
       </div>
       <div class="section">
         <h2>What leaves the NAS</h2>
-        <p>Your questions, and the parts of the NAS's settings, health and logs that answer them, go to OpenAI to produce the answer. Fields that look like passwords, keys or tokens are removed first. Requests are sent with <code>store: false</code> and count against your ChatGPT plan's limits. Your notes (on the Notes page) are sent with every question.</p>
+        <p>Your questions, and the parts of the NAS's settings, health and logs that answer them, go to OpenAI to produce the answer. Fields that look like passwords, keys or tokens, and common forms of them inside text (such as in a task's command), are removed first, but that can't catch every secret. Requests are sent with <code>store: false</code> and count against your ChatGPT plan's limits. Your notes (on the Notes page) are sent with every question. If you turn on saved chats, they're kept only in the folder you choose on this NAS.</p>
       </div>
       <div class="section">
         <h2>How it works</h2>

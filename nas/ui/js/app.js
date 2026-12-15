@@ -1,7 +1,9 @@
 // SynoloGPT page logic.
-import { BrowserDsm, synoToken, forgetToken } from "./dsm.js";
-import { TOOLS, runTool } from "./tools.js";
-import { md, esc } from "./md.js";
+// ?v= is replaced with the package version when the .spk is built, so an update is never mixed with
+// files the browser cached from the previous version.
+import { BrowserDsm, synoToken, forgetToken } from "./dsm.js?v=dev";
+import { TOOLS, runTool } from "./tools.js?v=dev";
+import { md, esc } from "./md.js?v=dev";
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,6 +22,7 @@ const SUGGEST = ["How healthy are my drives?", "What does Security Advisor still
   "Who signed in recently?", "Which shared folders use the most space?", "What's reachable from the internet?"];
 
 let status = null, conversation = null, busy = false, stopping = false;
+let defaultModel = null;   // saved on the NAS (Settings), so it's the same in every browser
 
 // ---------- service calls (through api.cgi, which checks the DSM sign-in)
 async function api(path, { method = "GET", body, query = {} } = {}) {
@@ -27,12 +30,18 @@ async function api(path, { method = "GET", body, query = {} } = {}) {
   const token = await synoToken();
   const r = await fetch(`api.cgi?${qs}`, {
     method, credentials: "same-origin", cache: "no-store",
-    headers: { ...(token ? { "X-SYNO-TOKEN": token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    // api.cgi only accepts requests with this header (and JSON for POST): see the top of api.cgi.
+    headers: { "X-Requested-With": "SynoloGPT", ...(token ? { "X-SYNO-TOKEN": token } : {}), ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
+    body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
   });
   let j = null; try { j = await r.json(); } catch { /* not JSON */ }
-  if (r.status === 401 && j?.code === "dsm_auth") forgetToken();
-  if (!r.ok) { const e = new Error(j?.error || `Request failed (HTTP ${r.status})`); e.status = r.status; e.code = j?.code; e.diag = j?.diag; throw e; }
+  // api.cgi answers 200 and puts the real status here (see the top of api.cgi).
+  const code = Number(r.headers.get("X-SynoloGPT-Status")) || r.status;
+  if (code === 401 && j?.code === "dsm_auth") forgetToken();
+  if (code >= 400) {
+    const e = new Error(j?.error || `Request failed (HTTP ${code}). If SynoloGPT was just updated, reload the page with Ctrl+Shift+R.`);
+    e.status = code; e.code = j?.code; e.diag = j?.diag; throw e;
+  }
   return j;
 }
 
@@ -44,8 +53,11 @@ function show(page) {
   for (const s of document.querySelectorAll(".page")) s.hidden = s.id !== `page-${page}`;
   if (page === "chat") $("input").focus();
   if (page === "notes") loadNotes();
+  if (page === "chats") loadChats();
+  if (page === "settings") loadSettings();
 }
 document.querySelector(".nav").addEventListener("click", (e) => { const b = e.target.closest("button[data-page]"); if (b) show(b.dataset.page); });
+document.body.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) show(b.dataset.go); });
 
 // ---------- status
 function setDot(id, cls, text) { $(`dot${id}`).className = `dot ${cls}`; $(`txt${id}`).textContent = text; }
@@ -54,10 +66,11 @@ async function refresh() {
   try { status = await api("/api/status"); }
   catch (e) {
     status = null;
-    setDot("Dsm", "err", e.code === "dsm_auth" ? "DSM: not signed in" : "Service unavailable");
+    const signedOut = e.code === "dsm_auth", notAdmin = e.code === "not_admin";
+    setDot("Dsm", "err", signedOut ? "DSM: not signed in" : notAdmin ? "DSM: not an administrator" : "Service unavailable");
     setDot("Gpt", "", "ChatGPT: unknown");
-    banner(e.code === "dsm_auth" ? "warn" : "warn", e.code === "dsm_auth" ? "Your DSM session has ended." : "SynoloGPT isn't responding.",
-      e.code === "dsm_auth" ? "Sign in to DSM again, then reopen SynoloGPT." : esc(e.message));
+    banner("warn", signedOut ? "Your DSM session has ended." : notAdmin ? "SynoloGPT is for administrators." : "SynoloGPT isn't responding.",
+      signedOut ? "Sign in to DSM again, then reopen SynoloGPT." : esc(e.message));
     renderConnection(); lock(true); return;
   }
   const g = status.chatgpt;
@@ -74,10 +87,10 @@ async function refresh() {
   renderConnection();
   lock(!(status.isOwner && g.signedIn && g.planUsage));
 }
+const ready = () => Boolean(status?.isOwner && status.chatgpt.signedIn);
 function banner(kind, title, html) {
   $("chatBanner").innerHTML = kind ? `<div class="banner ${kind === "info" ? "info" : ""}"><div><b>${esc(title)}</b><div>${html}</div></div></div>` : "";
 }
-$("chatBanner").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) show(b.dataset.go); });
 // While an answer is coming, the Send button becomes Stop.
 function lock(locked) {
   $("input").disabled = locked || busy; $("model").disabled = locked || busy;
@@ -109,10 +122,11 @@ function renderConnection(errorText = "") {
         <dt>Owner in DSM</dt><dd>${esc(status.owner ?? status.user)}</dd>
       </dl>
       <div class="row" style="margin-top:16px"><button class="btn danger" type="button" id="disconnect">Disconnect</button>
-      <span class="help">Signs out and revokes SynoloGPT's access to your ChatGPT plan.</span></div>`;
+      <span class="help">Signs out and revokes SynoloGPT's access to your ChatGPT plan.</span></div>
+      <div class="msg-err">${esc(errorText)}</div>`;
     $("disconnect").onclick = async () => {
       $("disconnect").disabled = true;
-      try { await api("/api/signout", { method: "POST", body: {} }); } catch (e) { renderConnection(e.message); return; }
+      try { await api("/api/signout", { method: "POST" }); } catch (e) { renderConnection(e.message); return; }
       await refresh();
     };
     return;
@@ -131,7 +145,7 @@ function renderConnection(errorText = "") {
     <div class="msg-err" id="signinErr">${esc(errorText)}</div>`;
   $("startSignin").onclick = async () => {
     const w = window.open("about:blank", "_blank");
-    try { const { url } = await api("/api/signin/start", { method: "POST", body: {} });
+    try { const { url } = await api("/api/signin/start", { method: "POST" });
       if (w) { w.opener = null; w.location.href = url; } else window.open(url, "_blank", "noopener"); }
     catch (e) { if (w) w.close(); $("signinErr").textContent = e.message; }
   };
@@ -159,16 +173,25 @@ $("saveNotes").onclick = async () => {
   finally { $("saveNotes").disabled = false; }
 };
 
-// ---------- models
+// ---------- models. The picker on the Assistant page and the one in Settings are the same setting:
+// changing either saves it on the NAS as the default.
+const modelPickers = () => [$("model"), $("defaultModel")];
 async function loadModels() {
-  try {
-    const { models } = await api("/api/models");
-    const saved = localStorage.getItem("synologpt-model");
-    $("model").innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
-    if (saved && models.some((m) => m.id === saved)) $("model").value = saved;
-  } catch { /* shown via status */ }
+  let list;
+  try { ({ models: list, defaultModel } = await api("/api/models")); }
+  catch (e) { $("modelMsg").textContent = e.message; return; }
+  const options = list.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
+  const chosen = list.some((m) => m.id === defaultModel) ? defaultModel : list[0]?.id;
+  for (const s of modelPickers()) { s.innerHTML = options; if (chosen) s.value = chosen; }
+  $("modelMsg").textContent = defaultModel && chosen !== defaultModel ? "Your default model isn't offered by your ChatGPT account any more; choose another." : "";
 }
-$("model").onchange = () => localStorage.setItem("synologpt-model", $("model").value);
+async function chooseModel(id) {
+  for (const s of modelPickers()) s.value = id;
+  $("modelMsg").textContent = "";
+  try { await api("/api/settings", { method: "POST", body: { defaultModel: id } }); defaultModel = id; }
+  catch (e) { $("modelMsg").textContent = `The default model wasn't saved: ${e.message}`; }
+}
+for (const s of modelPickers()) s.onchange = () => chooseModel(s.value);
 
 // ---------- chat
 const input = $("input");
@@ -179,15 +202,17 @@ $("form").onsubmit = (e) => { e.preventDefault(); if (busy) stop(); else ask(); 
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && busy) stop(); });
 $("suggest").innerHTML = SUGGEST.map((s) => `<button type="button">${esc(s)}</button>`).join("");
 $("suggest").onclick = (e) => { const b = e.target.closest("button"); if (b && !input.disabled) { input.value = b.textContent; ask(); } };
-$("newChat").onclick = async () => {
+function clearChat() { conversation = null; $("thread").innerHTML = ""; $("welcome").hidden = false; }
+$("newChat").onclick = () => {
   if (busy) return;
   if (conversation) api("/api/reset", { method: "POST", body: { conversation } }).catch(() => {});
-  conversation = null; $("thread").innerHTML = ""; $("welcome").hidden = false; input.focus();
+  clearChat(); input.focus();
 };
 
 const scroller = $("chatScroll");
 const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
 const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+const THINKING = `<span class="thinking" aria-label="Working"><i></i><i></i><i></i></span>`;
 
 function addTurn(role, text) {
   $("welcome").hidden = true;
@@ -195,20 +220,39 @@ function addTurn(role, text) {
   t.className = `turn ${role}`;
   if (role === "user") { t.innerHTML = `<div class="bubble"></div>`; t.firstChild.textContent = text; }
   else t.innerHTML = `<img class="avatar" src="images/icon_64.png" alt=""><div class="body"><div class="who">SynoloGPT</div><div class="chips"></div>
-    <div class="answer"><span class="thinking" aria-label="Working"><i></i><i></i><i></i></span></div></div>`;
+    <div class="answer">${THINKING}</div></div>`;
   $("thread").appendChild(t); toBottom();
   return t;
+}
+function addNote(turn, text) { const n = document.createElement("div"); n.className = "note"; n.textContent = text; turn.querySelector(".body").appendChild(n); }
+function addChip(chips, name, argsJson, state = "running") {
+  const chip = document.createElement("span");
+  chip.className = `chip ${state}`;
+  let arg = ""; try { arg = Object.values(JSON.parse(argsJson || "{}")).filter((v) => v !== null && v !== "").join(", "); } catch { /* none */ }
+  chip.textContent = (LABEL[name] ?? name) + (arg ? `: ${arg}` : "");
+  chips.appendChild(chip);
+  return chip;
+}
+
+// Shows a saved (or still remembered) chat: its questions, answers and which tools ran.
+function showTurns(turns) {
+  $("thread").innerHTML = "";
+  $("welcome").hidden = turns.length > 0;
+  for (const t of turns) {
+    addTurn("user", t.question);
+    const a = addTurn("assistant");
+    for (const c of t.tools ?? []) addChip(a.querySelector(".chips"), c.name, c.args, c.failed ? "failed" : "");
+    a.querySelector(".answer").innerHTML = md(t.answer ?? "");
+    for (const n of t.notes ?? []) addNote(a, n);
+  }
+  toBottom();
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function runTools(calls, chips) {
   return Promise.all(calls.map(async (c) => {
-    const chip = document.createElement("span");
-    chip.className = "chip running";
-    let arg = ""; try { arg = Object.values(JSON.parse(c.arguments || "{}")).filter((v) => v !== null && v !== "").join(", "); } catch { /* none */ }
-    chip.textContent = (LABEL[c.name] ?? c.name) + (arg ? `: ${arg}` : "");
-    chips.appendChild(chip);
+    const chip = addChip(chips, c.name, c.arguments);
     const started = performance.now();
     let output;
     try { output = await runTool(dsm, c.name, c.arguments); }
@@ -230,43 +274,166 @@ async function ask() {
   const fail = (msg) => { failed = true; answerEl.innerHTML = (answer ? md(answer) : "") + `<p class="error">${esc(msg)}</p>`; };
   try {
     const start = await api("/api/turn", { method: "POST", body: { conversation, model: $("model").value, text } });
+    if (start.restarted) addNote(turn, "SynoloGPT no longer had the earlier part of this chat (it restarted, or the chat sat unused for a long time), so this question started a new conversation.");
     conversation = start.conversation;
-    let after = start.from, ended = false, idle = 0;
+    let after = start.from, ended = false;
     while (!ended) {
-      const { events, next } = await api("/api/events", { query: { conversation, after: String(after) } });
+      // The service holds this request until something happens, so there's no need to poll quickly.
+      const { events, next, state } = await api("/api/events", { query: { conversation, after: String(after) } });
       after = next;
       for (const e of events) {
         const stick = nearBottom();
         if (e.type === "text") { answer += e.delta; answerEl.innerHTML = md(answer); }
         else if (e.type === "tools_needed") {
-          if (!answer) answerEl.innerHTML = `<span class="thinking" aria-label="Working"><i></i><i></i><i></i></span>`;
+          if (!answer) answerEl.innerHTML = THINKING;
           const results = await runTools(e.calls, chips);
           try { await api("/api/tool-results", { method: "POST", body: { conversation, results } }); }
-          catch (err) { if (!stopping) throw err; }
+          catch (err) {
+            // Don't leave the service waiting minutes for results that won't come.
+            if (!stopping) { api("/api/stop", { method: "POST", body: { conversation } }).catch(() => {}); throw err; }
+          }
         }
-        else if (e.type === "notice") { const n = document.createElement("div"); n.className = "note"; n.textContent = e.text; turn.querySelector(".body").appendChild(n); }
+        else if (e.type === "notice") addNote(turn, e.text);
         else if (e.type === "error") fail(e.text);
         else if (e.type === "stopped") {
           stopped = true;
-          const n = document.createElement("div"); n.className = "note"; n.textContent = "Stopped. The question wasn't kept in the conversation; it's back in the box to send again.";
-          turn.querySelector(".body").appendChild(n);
+          addNote(turn, "Stopped. The question wasn't kept in the conversation; it's back in the box to send again.");
           turn.querySelector(".thinking")?.remove();
           if (!input.value) { input.value = text; grow(); }
         }
         else if (e.type === "end") ended = true;
         if (stick) toBottom();
       }
-      if (!ended) { idle = events.length ? 0 : idle + 1; await sleep(events.length ? 120 : Math.min(250 + idle * 50, 900)); }
+      if (!events.length && state === "idle") ended = true;   // ended without an "end" event: don't spin
+      // While text is streaming, let a little gather before asking again.
+      if (!ended) await sleep(events.length ? 150 : 50);
     }
     if (!answer && !failed && !stopped) fail("No answer came back.");
   } catch (e) { fail(e.message); }
   finally { busy = false; stopping = false; await refresh(); input.focus(); }
 }
 
+// ---------- saved chats
+const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); };
+// A button that asks for a second click before doing something that can't be undone.
+function confirmClick(button, label, action) {
+  if (button.dataset.armed) { delete button.dataset.armed; clearTimeout(button._t); button.textContent = button.dataset.label; return action(); }
+  button.dataset.label = button.textContent; button.dataset.armed = "1"; button.textContent = label;
+  button._t = setTimeout(() => { delete button.dataset.armed; button.textContent = button.dataset.label; }, 4000);
+}
+
+async function loadChats() {
+  const list = $("chatList"), msg = $("chatsMsg"), clear = $("clearChats");
+  list.innerHTML = ""; clear.hidden = true; msg.innerHTML = "";
+  if (!ready()) { msg.innerHTML = `<p class="help">Connect ChatGPT first.</p>`; return; }
+  let r;
+  try { r = await api("/api/chats"); }
+  catch (e) { msg.innerHTML = `<p class="msg-err">${esc(e.message)}</p>`; return; }
+  if (!r.enabled) {
+    msg.innerHTML = `<div class="card"><p style="margin:0 0 10px">Saving chats is off. To keep chats so you can open and continue them later, choose a folder for them in Settings.</p>
+      <button class="btn primary" type="button" data-go="settings">Open Settings</button></div>`;
+    return;
+  }
+  if (r.error) msg.innerHTML = `<p class="msg-err">${esc(r.error)}</p>`;
+  else if (!r.chats.length) msg.innerHTML = `<p class="help">No saved chats yet. Chats are saved to <code>${esc(r.folder)}</code> after each answer.</p>`;
+  else msg.innerHTML = `<p class="help" style="margin:0 0 10px">Saved in <code>${esc(r.folder)}</code>.</p>`;
+  clear.hidden = !r.chats.length;
+  list.innerHTML = r.chats.map((c) => `<li data-id="${esc(c.id)}"${c.id === conversation ? ' aria-current="true"' : ""}>
+      <button type="button" class="open" data-act="open"><b>${esc(c.title || "Untitled chat")}</b>
+        <small>${esc(when(c.updated))} · ${c.questions} question${c.questions === 1 ? "" : "s"}${c.model ? ` · ${esc(c.model)}` : ""}${c.id === conversation ? " · open now" : ""}</small></button>
+      <button type="button" class="btn" data-act="delete">Delete</button></li>`).join("");
+}
+$("chatList").onclick = async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.closest("li").dataset.id;
+  if (b.dataset.act === "open") return openChat(id);
+  confirmClick(b, "Delete?", async () => {
+    b.disabled = true;
+    try { await api("/api/chats/delete", { method: "POST", body: { id } }); }
+    catch (err) { b.disabled = false; $("chatsMsg").innerHTML = `<p class="msg-err">${esc(err.message)}</p>`; return; }
+    if (id === conversation) clearChat();
+    loadChats();
+  });
+};
+$("clearChats").onclick = () => confirmClick($("clearChats"), "Delete all saved chats?", async () => {
+  if (busy) { $("chatsMsg").innerHTML = `<p class="msg-err">Wait for the current answer to finish, or stop it, first.</p>`; return; }
+  try { await api("/api/chats/clear", { method: "POST" }); }
+  catch (err) { $("chatsMsg").innerHTML = `<p class="msg-err">${esc(err.message)}</p>`; return; }
+  clearChat();
+  loadChats();
+});
+async function openChat(id) {
+  if (busy) { $("chatsMsg").innerHTML = `<p class="msg-err">Wait for the current answer to finish, or stop it, first.</p>`; return; }
+  let c;
+  try { c = await api("/api/chat", { query: { id } }); }
+  catch (e) { $("chatsMsg").innerHTML = `<p class="msg-err">${esc(e.message)}</p>`; return; }
+  conversation = c.conversation;
+  showTurns(c.turns ?? []);
+  show("chat");
+}
+
+// ---------- settings: saved chats folder
+let shares = null;
+async function loadShares() {
+  if (shares) return shares;
+  const r = await dsm.call("SYNO.Core.Share", 1, "list", { shareType: "all", additional: ["hidden"] });
+  if (!r.success) throw new Error(`Couldn't list shared folders (DSM error ${r.error?.code}).`);
+  shares = (r.data?.shares ?? []).filter((s) => s.vol_path && s.name).sort((a, b) => a.name.localeCompare(b.name));
+  return shares;
+}
+const subPath = () => $("subfolder").value.trim().replace(/\\/g, "/").split("/").map((s) => s.trim()).filter(Boolean).join("/");
+function chosenFolder() {
+  const s = shares?.find((x) => x.name === $("share").value);
+  return s ? `${s.vol_path}/${s.name}${subPath() ? `/${subPath()}` : ""}` : "";
+}
+const showPath = () => { const f = chosenFolder(); $("folderPath").innerHTML = f ? `Chats will be saved in <code>${esc(f)}</code>` : ""; };
+$("share").onchange = () => {
+  // A home folder lives at homes/<user>.
+  if ($("share").value === "homes" && !$("subfolder").value.trim() && status?.user) $("subfolder").value = `${status.user}/SynoloGPT`;
+  showPath();
+};
+$("subfolder").oninput = showPath;
+
+function renderFolderState(s) {
+  $("svcUser").textContent = s.serviceUser || "SynoloGPT";
+  $("offFolder").hidden = !s.chatFolder;
+  $("folderErr").textContent = s.chatFolder && !s.folderOk ? s.folderError : "";
+  $("folderState").innerHTML = !s.chatFolder ? `<span class="tag">Off</span>`
+    : s.folderOk ? `<span class="tag ok">On</span> saving to <code>${esc(s.chatFolder)}</code>`
+    : `<span class="tag err">Can't save</span> <code>${esc(s.chatFolder)}</code>`;
+}
+async function loadSettings() {
+  $("folderErr").textContent = "";
+  if (ready() && !$("defaultModel").options.length) loadModels();
+  let s;
+  try { s = await api("/api/settings"); renderFolderState(s); }
+  catch (e) { $("folderState").textContent = "Unavailable"; $("folderErr").textContent = e.message; return; }
+  try {
+    const list = await loadShares();
+    $("share").innerHTML = list.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+    const m = /^\/volume\d+\/([^/]+)\/?(.*)$/.exec(s.chatFolder || "");
+    if (m && list.some((x) => x.name === m[1])) { $("share").value = m[1]; $("subfolder").value = m[2]; }
+    else if (list.some((x) => x.name === "SynoloGPT")) $("share").value = "SynoloGPT";
+    showPath();
+  } catch (e) { $("folderErr").textContent = e.message; }
+}
+$("saveFolder").onclick = async () => {
+  const folder = chosenFolder();
+  if (!folder) { $("folderErr").textContent = "Choose a shared folder first."; return; }
+  $("saveFolder").disabled = true; $("folderErr").textContent = "";
+  try { renderFolderState(await api("/api/settings", { method: "POST", body: { chatFolder: folder } })); }
+  catch (e) { $("folderErr").textContent = e.message; }
+  finally { $("saveFolder").disabled = false; }
+};
+$("offFolder").onclick = async () => {
+  try { renderFolderState(await api("/api/settings", { method: "POST", body: { chatFolder: null } })); }
+  catch (e) { $("folderErr").textContent = e.message; }
+};
+
 // ---------- start
 (async () => {
   await refresh();
-  if (status?.isOwner && status.chatgpt.signedIn) await loadModels();
+  if (ready()) await loadModels();
   else if (status && !status.chatgpt.signedIn && status.isOwner) show("connection");
   setInterval(() => { if (!busy) refresh(); }, 60_000);
 })();
